@@ -75,7 +75,7 @@
     <div style="margin-top:40px;">
       <button class="btn primary" id="btn-start">▶ はじめる</button>
     </div>
-    <p class="ver">ver. 1.3.1／ 試験範囲 v2.0（2027-02-03開始）</p>
+    <p class="ver">ver. 1.3.2／ 試験範囲 v2.0（2027-02-03開始）</p>
   </section>
 
   <!-- メニュー選択 -->
@@ -235,7 +235,7 @@ function startReview(){
 }
 function renderQ(){
   const q = quiz.list[quiz.idx];
-  quiz.picked = new Set(); quiz.locked = false; quiz.seq = []; quiz.tiles = null;
+  quiz.picked = new Set(); quiz.locked = false; quiz.seq = []; quiz.tiles = null; quiz.order = null;
   $("quiz-head").textContent = (quiz.title ? quiz.title + " " : "問題 ") + (quiz.idx + 1) + " / " + quiz.list.length;
   const TYPE_LABEL = { single: "（単一回答）", multi: "（複数回答）",
     order: "（並べ替え：正しい順にタップ）", fill: "（穴埋め：タイルを順にタップ）",
@@ -291,14 +291,15 @@ function renderQ(){
       box.appendChild(b);
     });
   } else {
-    q.choices.forEach((c, i) => {
+    quiz.order = shuffle(q.choices.map((_, i) => i));
+    quiz.order.forEach((oi, p) => {
       const b = document.createElement("button");
-      b.className = "btn choice"; b.textContent = "ABCD"[i] + ". " + c;
+      b.className = "btn choice"; b.textContent = "ABCD"[p] + ". " + q.choices[oi];
       b.addEventListener("click", () => {
         if (quiz.locked) return;
-        if (q.type === "single"){ quiz.picked = new Set([i]); }
-        else { quiz.picked.has(i) ? quiz.picked.delete(i) : quiz.picked.add(i); }
-        [...box.children].forEach((el, j) => el.classList.toggle("sel", quiz.picked.has(j)));
+        if (q.type === "single"){ quiz.picked = new Set([oi]); }
+        else { quiz.picked.has(oi) ? quiz.picked.delete(oi) : quiz.picked.add(oi); }
+        [...box.children].forEach((el, j) => el.classList.toggle("sel", quiz.picked.has(quiz.order[j])));
       });
       box.appendChild(b);
     });
@@ -346,19 +347,22 @@ function recordAnswer(q, ok){
   const pd = quiz.per[q.domain] = quiz.per[q.domain] || { ok: 0, total: 0 };
   pd.total++; if (ok) pd.ok++;
 }
+function dispLetter(origIdx){
+  return quiz.order ? "ABCD"[quiz.order.indexOf(origIdx)] : "ABCD"[origIdx];
+}
 function correctDesc(q){
   if (q.type === "order") return q.items.join(" → ");
   if (q.type === "fill" || q.type === "lab") return q.answer.map(a => q.tiles[a]).join(" ");
-  return q.answer.map(a => "ABCD"[a] + ". " + q.choices[a]).join("、");
+  return q.answer.map(a => dispLetter(a) + ". " + q.choices[a]).join("、");
 }
 function chosenDesc(q){
   if (q.type === "order") return quiz.seq.length ? quiz.seq.map(i => q.items[i]).join(" → ") : "（未回答）";
   if (q.type === "fill" || q.type === "lab") return quiz.seq.length ? quiz.seq.map(i => q.tiles[i]).join(" ") : "（未回答）";
-  return quiz.picked.size ? [...quiz.picked].sort((a, b) => a - b).map(i => "ABCD"[i] + ". " + q.choices[i]).join("、") : "（未回答）";
+  return quiz.picked.size ? [...quiz.picked].sort((a, b) => a - b).map(i => dispLetter(i) + ". " + q.choices[i]).join("、") : "（未回答）";
 }
 function examRecord(q, ok){
   recordAnswer(q, ok);
-  quiz.records.push({ q, ok, chosen: chosenDesc(q) });
+  quiz.records.push({ q, ok, chosen: chosenDesc(q), correct: correctDesc(q) });
   if (quiz.idx + 1 < quiz.list.length){ quiz.idx++; renderQ(); }
   else finishQuiz();
 }
@@ -443,10 +447,10 @@ $("btn-answer").addEventListener("click", () => {
   if (quiz.picked.size === 0) return;
   quiz.locked = true;
   const ok = quiz.picked.size === q.answer.length && q.answer.every(a => quiz.picked.has(a));
-  applyResult(q, ok, ok ? "正解" : "不正解（正解：" + q.answer.map(a => "ABCD"[a]).join("・") + "）", () => {
+  applyResult(q, ok, ok ? "正解" : "不正解（正解：" + q.answer.map(a => dispLetter(a)).join("・") + "）", () => {
     [...$("quiz-choices").children].forEach((el, j) => {
-      if (q.answer.includes(j)) el.classList.add("correct");
-      else if (quiz.picked.has(j)) el.classList.add("wrong");
+      if (q.answer.includes(quiz.order[j])) el.classList.add("correct");
+      else if (quiz.picked.has(quiz.order[j])) el.classList.add("wrong");
     });
   });
 });
@@ -476,7 +480,7 @@ function finishQuiz(){
         j.textContent = (r.ok ? "○" : "×") + " 問" + (i + 1) + "：" + r.q.subtopic; d.appendChild(j);
         const st = document.createElement("div"); st.textContent = r.q.stem; d.appendChild(st);
         const a = document.createElement("div"); a.className = "rans";
-        a.textContent = "あなたの回答：" + r.chosen + "／正解：" + correctDesc(r.q); d.appendChild(a);
+        a.textContent = "あなたの回答：" + r.chosen + "／正解：" + r.correct; d.appendChild(a);
         const e = document.createElement("div"); e.textContent = r.q.explanation; d.appendChild(e);
         rev.appendChild(d);
       });
@@ -557,13 +561,14 @@ function startCase(i){
   });
   $("case-question").textContent = c.question;
   const box = $("case-choices"); box.innerHTML = "";
-  c.choices.forEach((ch, j) => {
+  curCase.order = shuffle(c.choices.map((_, j) => j));
+  curCase.order.forEach((oj, p) => {
     const b = document.createElement("button");
-    b.className = "btn choice"; b.textContent = "ABCD"[j] + ". " + ch;
+    b.className = "btn choice"; b.textContent = "ABCD"[p] + ". " + c.choices[oj];
     b.addEventListener("click", () => {
       if (curCase.locked) return;
-      curCase.picked = j;
-      [...box.children].forEach((el, k) => el.classList.toggle("sel", k === j));
+      curCase.picked = oj;
+      [...box.children].forEach((el, k) => el.classList.toggle("sel", curCase.order[k] === oj));
     });
     box.appendChild(b);
   });
@@ -578,11 +583,11 @@ $("btn-case-answer").addEventListener("click", () => {
   const c = curCase.data;
   const ok = curCase.picked === c.answer;
   if (ok){ solvedCases.add(c.id); saveProg(); }
-  [...$("case-choices").children].forEach((el, j) => {
-    if (j === c.answer) el.classList.add("correct");
-    else if (j === curCase.picked) el.classList.add("wrong");
+  [...$("case-choices").children].forEach((el, p) => {
+    if (curCase.order[p] === c.answer) el.classList.add("correct");
+    else if (curCase.order[p] === curCase.picked) el.classList.add("wrong");
   });
-  $("case-judge").textContent = ok ? "正解" : "不正解（正解：" + "ABCD"[c.answer] + "）";
+  $("case-judge").textContent = ok ? "正解" : "不正解（正解：" + "ABCD"[curCase.order.indexOf(c.answer)] + "）";
   $("case-judge").className = "judge " + (ok ? "ok" : "ng");
   $("case-expl-text").textContent = c.explanation;
   $("case-expl").classList.add("show");
